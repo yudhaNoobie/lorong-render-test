@@ -1,0 +1,5 @@
+frames/
+node_modules/
+*.mp4
+server.log
+server.pid
