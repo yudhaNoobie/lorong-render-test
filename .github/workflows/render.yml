@@ -1,0 +1,93 @@
+# GitHub Actions render test — "1 trik lorong sempit"
+# Renders the 6 s / 180-frame Bang Motion clip on GitHub runners instead of
+# one VM: 6 matrix jobs render 30 frames each in parallel, then a stitch job
+# joins them into lorong-sempit-test.mp4.
+# Trigger: Actions tab -> "Render lorong sempit (test)" -> Run workflow.
+# Free tier: ~25-40 min total per run (6 jobs x ~4-6 min). Public repos get
+# unlimited free Actions minutes; private repos share 2,000 min/month.
+
+name: Render lorong sempit (test)
+
+on:
+  workflow_dispatch:
+
+env:
+  FRAMES: 180        # 6 s x 30 fps
+  CHUNK: 30          # frames per matrix job (180 / 6 jobs)
+  FPS: 30
+
+jobs:
+  render:
+    name: render chunk ${{ matrix.index }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        index: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch vendor libs (Three.js, GSAP, fonts)
+        # vendor/ is NOT in the repo (too big to paste via web UI) — fetch it here.
+        # Same versions as the local smoke test: three r161, gsap 3.12.5.
+        run: |
+          mkdir -p vendor/three vendor/gsap vendor/fonts
+          curl -sSL -o vendor/three/three.module.js https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js
+          curl -sSL -o vendor/gsap/gsap.min.js https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js
+          curl -sSL -o vendor/fonts/playfair-display-900.woff2 https://cdn.jsdelivr.net/npm/@fontsource/playfair-display@5/files/playfair-display-latin-900-normal.woff2
+          curl -sSL -o vendor/fonts/inter-500.woff2 https://cdn.jsdelivr.net/npm/@fontsource/inter@5/files/inter-latin-500-normal.woff2
+          curl -sSL -o vendor/fonts/ibm-plex-mono-500.woff2 https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-mono@5/files/ibm-plex-mono-latin-500-normal.woff2
+          ls -la vendor/three vendor/gsap vendor/fonts
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Chromium deps (Puppeteer)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 > /dev/null
+          npm install
+
+      - name: Serve scene + render chunk
+        env:
+          START: ${{ matrix.index * 30 }}
+          END: ${{ (matrix.index + 1) * 30 }}
+        run: |
+          python3 -m http.server 5178 --directory . > server.log 2>&1 &
+          echo $! > server.pid
+          sleep 2
+          URL="http://127.0.0.1:5178/index.html?clean=1" FPS=30 OUT=frames START=$START END=$END node export-frames.mjs
+          kill $(cat server.pid) || true
+          ls frames | wc -l
+
+      - name: Upload frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-chunk-${{ matrix.index }}
+          path: frames/
+          retention-days: 3
+
+  stitch:
+    name: stitch mp4
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-chunk-*
+          path: frames
+          merge-multiple: true
+
+      - name: Stitch with ffmpeg
+        run: |
+          ls frames | wc -l
+          ffmpeg -y -framerate 30 -i frames/f%05d.png -c:v libx264 -pix_fmt yuv420p -crf 18 -an lorong-sempit-test.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 lorong-sempit-test.mp4
+
+      - name: Upload video
+        uses: actions/upload-artifact@v4
+        with:
+          name: lorong-sempit-test-mp4
+          path: lorong-sempit-test.mp4
+          retention-days: 14
