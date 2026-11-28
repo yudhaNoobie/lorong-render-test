@@ -23,7 +23,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        index: [0, 1, 2, 3, 4, 5]
+        # NB: GitHub's expression parser rejects arithmetic here
+        # (${{ matrix.index * 30 }} -> "Unexpected symbol: '*'")
+        # so chunk bounds are literal values in the matrix itself.
+        include:
+          - index: 0
+            start: 0
+            end: 30
+          - index: 1
+            start: 30
+            end: 60
+          - index: 2
+            start: 60
+            end: 90
+          - index: 3
+            start: 90
+            end: 120
+          - index: 4
+            start: 120
+            end: 150
+          - index: 5
+            start: 150
+            end: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -51,8 +72,8 @@ jobs:
 
       - name: Serve scene + render chunk
         env:
-          START: ${{ matrix.index * 30 }}
-          END: ${{ (matrix.index + 1) * 30 }}
+          START: ${{ matrix.start }}
+          END: ${{ matrix.end }}
         run: |
           python3 -m http.server 5178 --directory . > server.log 2>&1 &
           echo $! > server.pid
