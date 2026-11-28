@@ -1,0 +1,1 @@
+{"dependencies":{"puppeteer":"^25.18.1"},"description":"Test: render Bang Motion / Three.js video on GitHub Actions (matrix) instead of one VM","name":"kainspira-gh-render-test","private":true,"scripts":{"render":"node export-frames.mjs"},"type":"module","version":"1.0.0"}
